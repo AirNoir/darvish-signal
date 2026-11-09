@@ -2,10 +2,12 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/authStore';
+import { useTelegramStore } from '../stores/telegramStore';
 import { isOgMember } from '../lib/badges';
 import FoundingBadge from './FoundingBadge.vue';
 
 const auth = useAuthStore();
+const telegram = useTelegramStore();
 const router = useRouter();
 const isFounder = computed(() => isOgMember(auth.user));
 const menuOpen = ref(false);
@@ -28,7 +30,10 @@ const handleClickOutside = (e: MouseEvent) => {
 };
 
 onMounted(() => document.addEventListener('mousedown', handleClickOutside));
-onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside));
+onUnmounted(() => {
+  document.removeEventListener('mousedown', handleClickOutside);
+  telegram.stopPolling(); // 元件卸載時停止綁定輪詢（文件 §3.3）
+});
 </script>
 
 <template>
@@ -96,6 +101,49 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
           </svg>
           我的最愛
         </button>
+
+        <!-- Telegram 通知綁定（自訂訊號成立時由 bot 私訊；該環境未啟用時隱藏） -->
+        <div v-if="!telegram.disabled" class="px-4 py-2.5 border-t border-line-subtle">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0 flex items-center gap-2">
+              <svg class="w-4 h-4 shrink-0 text-series-cyan" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M9.04 15.9l-.37 5.2c.53 0 .76-.23 1.04-.5l2.5-2.4 5.18 3.8c.95.52 1.63.25 1.88-.88l3.4-15.95c.31-1.4-.5-1.95-1.43-1.6L1.9 11.28c-1.36.53-1.34 1.29-.23 1.63l5.1 1.6L18.6 7.07c.56-.37 1.07-.17.65.2L9.04 15.9z"/>
+              </svg>
+              <div class="min-w-0">
+                <p class="text-[11px] text-fg-muted leading-tight">Telegram 通知</p>
+                <p class="text-sm text-fg truncate leading-tight">
+                  {{ telegram.isBound ? telegram.binding?.username : telegram.isPolling ? '等待按下 START…' : '未綁定' }}
+                </p>
+              </div>
+            </div>
+            <button
+              v-if="telegram.isBound"
+              @click="telegram.unbind('user_menu')"
+              :disabled="telegram.isBusy"
+              class="shrink-0 text-xs text-fg-muted hover:text-danger-fg transition-colors disabled:opacity-50"
+            >解除綁定</button>
+            <button
+              v-else-if="telegram.isPolling"
+              @click="telegram.cancelBind()"
+              class="shrink-0 text-xs text-fg-muted hover:text-fg-strong transition-colors"
+            >取消</button>
+            <button
+              v-else
+              @click="telegram.startBind('user_menu')"
+              :disabled="telegram.isBusy"
+              class="shrink-0 text-xs px-2.5 py-1 rounded-lg bg-accent hover:bg-accent-hover text-fg-on-accent font-medium transition-colors disabled:opacity-50"
+            >綁定</button>
+          </div>
+          <a
+            v-if="telegram.pendingUrl"
+            :href="telegram.pendingUrl"
+            target="_blank"
+            rel="noopener"
+            class="block mt-1.5 text-[11px] text-accent underline"
+          >瀏覽器擋住了新視窗，點此開啟 Telegram</a>
+          <p v-if="telegram.error" class="mt-1.5 text-[11px] text-danger-fg">{{ telegram.error }}</p>
+        </div>
+
         <button
           @click="handleSignOut"
           class="w-full text-left px-4 py-2.5 text-sm text-fg-secondary hover:bg-hover hover:text-danger-fg transition-colors flex items-center gap-2"

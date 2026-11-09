@@ -335,7 +335,7 @@ watch(() => store.stockId, (id) => {
           @click="openCustomSignal('desktop')"
           :class="[
             'shrink-0 whitespace-nowrap px-2 py-1 text-sm font-medium rounded transition-colors',
-            customSignal.enabled
+            customSignal.isActive
               ? 'bg-accent text-fg-on-accent'
               : 'bg-control text-fg-secondary hover:bg-control-hover'
           ]"
@@ -400,10 +400,10 @@ watch(() => store.stockId, (id) => {
         @click="openCustomSignal('mobile')"
         :class="[
           'w-full px-3 py-1.5 text-sm font-medium rounded transition-colors text-left',
-          customSignal.enabled ? 'bg-accent text-fg-on-accent' : 'bg-control text-fg-secondary hover:bg-control-hover'
+          customSignal.isActive ? 'bg-accent text-fg-on-accent' : 'bg-control text-fg-secondary hover:bg-control-hover'
         ]"
       >
-        <span class="flex items-center gap-2">✦ 自訂訊號{{ customSignal.enabled ? '（啟用中）' : '' }}</span>
+        <span class="flex items-center gap-2">✦ 自訂訊號{{ customSignal.isActive ? '（啟用中）' : '' }}</span>
       </button>
       <button
         @click="showMobileAlphaPick = !showMobileAlphaPick; showMobileMenu = false"

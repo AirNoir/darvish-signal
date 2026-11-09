@@ -4,7 +4,7 @@ import axios from 'axios';
 import type { StockData, FinMindResponse, CandlestickData, VolumeData, KDData, PriceMAData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData } from '../types';
 import { useTechnicalAnalysis } from '../composables/useTechnicalAnalysis';
 import { themeColor } from '../theme/palette';
-import { stockApi, CHART_HISTORY_LIMIT, type AlphaPickItem, type PickType, type SellAlertItem, type Stock, type MarketData, type PeriodHoldingItem } from '../api/stockApi';
+import { stockApi, CHART_HISTORY_LIMIT, type AlphaPickItem, type PickType, type SellAlertItem, type Stock, type MarketData, type PeriodHoldingItem, type DailyDataItem } from '../api/stockApi';
 
 const FINMIND_API_BASE = 'https://api.finmindtrade.com/api/v4/data';
 
@@ -67,6 +67,9 @@ export const useStockStore = defineStore('stock', () => {
   const alphaPickDate = ref<string>('');
   const signalMarkers = ref<SignalMarker[]>([]);
   const isLoadingMarkers = ref<boolean>(false);
+  // /api/daily/stock/:symbol 的原始欄位（由舊到新，與 stockData 同索引）。
+  // 自訂訊號依後端規則（kd_k / ma5 / foreign_net_Nd_avg…）直接用原始值判斷，才能和通知一致。
+  const dailyRaw = ref<DailyDataItem[]>([]);
 
   // 同步 hover 的時間點，用於所有圖表同步顯示 tooltip
   const syncedHoverTime = ref<string | null>(null);
@@ -154,6 +157,7 @@ export const useStockStore = defineStore('stock', () => {
     isLoading.value = true;
     error.value = null;
     signalMarkers.value = [];
+    dailyRaw.value = [];
     stockName.value = '加權指數';
     try {
       const data = await stockApi.getMarket(CHART_HISTORY_LIMIT); // newest-first
@@ -259,6 +263,7 @@ export const useStockStore = defineStore('stock', () => {
           price_limit_down: item.price_limit_down
         }));
         stockId.value = id;
+        dailyRaw.value = sorted;
 
         // Extract API-provided indicators
         priceMAData.value = sorted.map((item) => ({
@@ -394,6 +399,7 @@ export const useStockStore = defineStore('stock', () => {
         }));
 
         stockId.value = id;
+        dailyRaw.value = [];
         computeLocalPriceIndicators(stockData.value);
       } catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to fetch stock data';
@@ -546,6 +552,7 @@ export const useStockStore = defineStore('stock', () => {
     selectedDate,
     alphaPickDate,
     signalMarkers,
+    dailyRaw,
     syncedHoverTime,
     isMarketView,
     // Computed

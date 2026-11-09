@@ -367,8 +367,8 @@ const buildChartStyles = (tooltipRule: TooltipShowRule): DeepPartial<Styles> => 
 const drawSignalOverlays = () => {
   if (!chart) return;
   chart.removeOverlay({ groupId: 'signals' });
-  // 自訂訊號啟用時取代達比 B/S 標記（版面乾淨、避免兩套訊號混讀）
-  const markers: SignalMarker[] = customSignal.enabled
+  // 自訂訊號（已儲存、啟用且在會員上限內）時取代達比 B/S 標記（版面乾淨、避免兩套訊號混讀）
+  const markers: SignalMarker[] = customSignal.isActive
     ? customSignal.markers
     : (store.signalMarkers ?? []);
   const dataByDate = new Map(store.stockData.map(d => [d.time, d]));
@@ -564,7 +564,7 @@ watch(theme, () => {
 watch(() => store.stockData, () => applyData(), { deep: false });
 watch(() => store.signalMarkers, () => drawSignalOverlays(), { deep: false });
 // 自訂訊號：開關或命中結果變動都重畫標記
-watch(() => [customSignal.enabled, customSignal.markers] as const, () => drawSignalOverlays());
+watch(() => [customSignal.isActive, customSignal.markers] as const, () => drawSignalOverlays());
 // 切換大盤/個股時，支援的指標清單會變 → 重建指標窗格
 watch(() => store.isMarketView, () => reconcileIndicators());
 watch(
