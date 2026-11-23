@@ -10,11 +10,12 @@ export interface StockData {
   price_limit_down?: boolean; // 當日跌停
 }
 
-// Technical analysis results
-export interface TechnicalIndicators {
-  ma5: (number | null)[];
-  ma20: (number | null)[];
-  kd: KDData[];
+// 價格均線（收盤價 5/10/20 日）
+export interface PriceMAData {
+  time: string;
+  ma5: number | null;
+  ma10: number | null;
+  ma20: number | null;
 }
 
 export interface KDData {

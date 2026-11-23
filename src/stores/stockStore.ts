@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import axios from 'axios';
-import type { StockData, FinMindResponse, TechnicalIndicators, CandlestickData, LineData, VolumeData, KDData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData } from '../types';
+import type { StockData, FinMindResponse, CandlestickData, VolumeData, KDData, PriceMAData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData } from '../types';
 import { useTechnicalAnalysis } from '../composables/useTechnicalAnalysis';
 import { themeColor } from '../theme/palette';
 import { stockApi, CHART_HISTORY_LIMIT, type AlphaPickItem, type PickType, type SellAlertItem, type Stock, type MarketData, type PeriodHoldingItem } from '../api/stockApi';
@@ -53,7 +53,6 @@ export const useStockStore = defineStore('stock', () => {
   const isLoading = ref<boolean>(false);
   const isPicksLoading = ref<boolean>(false);
   const error = ref<string | null>(null);
-  const indicators = ref<TechnicalIndicators | null>(null);
 
   // API Source
   const apiSource = ref<ApiSource>('darvish');
@@ -77,7 +76,7 @@ export const useStockStore = defineStore('stock', () => {
     syncedHoverTime.value = time;
   };
 
-  const { computeIndicators } = useTechnicalAnalysis();
+  const { calculateMA, calculateKD } = useTechnicalAnalysis();
 
   // Computed: Candlestick data for K-line chart
   // Filter out records with null/undefined OHLC values to prevent lightweight-charts errors
@@ -112,32 +111,24 @@ export const useStockStore = defineStore('stock', () => {
       }));
   });
 
-  // Computed: MA5 line data
-  const ma5Data = computed<LineData[]>(() => {
-    if (!indicators.value) return [];
-    return stockData.value
-      .map((d, i) => ({
-        time: d.time,
-        value: indicators.value!.ma5[i]
-      }))
-      .filter((d): d is LineData => d.value !== null);
-  });
+  // 價格均線（5/10/20MA）與 KD：個股走後端欄位（ma5/ma10/ma20、kd_k/kd_d）；
+  // 後端沒有這兩組欄位的來源（大盤 /api/market、FinMind）才退回前端自算。
+  // kdData 只放 K、D 都有值的日子；缺值日查不到 → 自訂訊號視為資料不足。
+  const priceMAData = ref<PriceMAData[]>([]);
+  const kdData = ref<KDData[]>([]);
 
-  // Computed: MA20 line data
-  const ma20Data = computed<LineData[]>(() => {
-    if (!indicators.value) return [];
-    return stockData.value
-      .map((d, i) => ({
-        time: d.time,
-        value: indicators.value!.ma20[i]
-      }))
-      .filter((d): d is LineData => d.value !== null);
-  });
-
-  // Computed: KD data
-  const kdData = computed<KDData[]>(() => {
-    return indicators.value?.kd ?? [];
-  });
+  const computeLocalPriceIndicators = (data: StockData[]) => {
+    const ma5 = calculateMA(data, 5);
+    const ma10 = calculateMA(data, 10);
+    const ma20 = calculateMA(data, 20);
+    priceMAData.value = data.map((d, i) => ({
+      time: d.time,
+      ma5: ma5[i] ?? null,
+      ma10: ma10[i] ?? null,
+      ma20: ma20[i] ?? null
+    }));
+    kdData.value = calculateKD(data, 9, 3, 3);
+  };
 
   // API-provided indicators (computed from raw stockData with API fields)
   const rsiData = ref<RSIData[]>([]);
@@ -176,7 +167,7 @@ export const useStockStore = defineStore('stock', () => {
         volume: m.total_volume
       }));
       stockId.value = MARKET_SYMBOL;
-      indicators.value = computeIndicators(stockData.value);
+      computeLocalPriceIndicators(stockData.value);
 
       // 外資買賣超（金額）、融資餘額/增減 — 大盤有資料
       institutionalData.value = sorted.map((m) => ({
@@ -268,9 +259,21 @@ export const useStockStore = defineStore('stock', () => {
           price_limit_down: item.price_limit_down
         }));
         stockId.value = id;
-        indicators.value = computeIndicators(stockData.value);
 
         // Extract API-provided indicators
+        priceMAData.value = sorted.map((item) => ({
+          time: item.trade_date,
+          ma5: item.ma5 ?? null,
+          ma10: item.ma10 ?? null,
+          ma20: item.ma20 ?? null
+        }));
+
+        kdData.value = sorted.flatMap((item) =>
+          item.kd_k != null && item.kd_d != null
+            ? [{ time: item.trade_date, k: item.kd_k, d: item.kd_d }]
+            : []
+        );
+
         rsiData.value = sorted.map((item) => ({
           time: item.trade_date,
           rsi9: item.rsi_9 ?? null,
@@ -391,7 +394,7 @@ export const useStockStore = defineStore('stock', () => {
         }));
 
         stockId.value = id;
-        indicators.value = computeIndicators(stockData.value);
+        computeLocalPriceIndicators(stockData.value);
       } catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to fetch stock data';
         console.error('Error fetching stock data:', err);
@@ -534,7 +537,6 @@ export const useStockStore = defineStore('stock', () => {
     isPicksLoading,
     isLoadingMarkers,
     error,
-    indicators,
     apiSource,
     stockList,
     alphaPicks,
@@ -549,8 +551,7 @@ export const useStockStore = defineStore('stock', () => {
     // Computed
     candlestickData,
     volumeData,
-    ma5Data,
-    ma20Data,
+    priceMAData,
     kdData,
     rsiData,
     macdData,

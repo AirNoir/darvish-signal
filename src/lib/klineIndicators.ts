@@ -1,8 +1,13 @@
-import { registerIndicator } from 'klinecharts';
+import { registerIndicator, IndicatorSeries } from 'klinecharts';
 import type { KLineData } from 'klinecharts';
 import { themeColor } from '../theme/palette';
 
 export interface ExtraValues {
+  ma5?: number | null;
+  ma10?: number | null;
+  ma20?: number | null;
+  kdK?: number | null;
+  kdD?: number | null;
   foreignNet?: number | null;
   trustNet?: number | null;
   turnoverRate?: number | null;
@@ -76,6 +81,35 @@ let registered = false;
 export function registerCustomIndicators() {
   if (registered) return;
   registered = true;
+
+  // 價格均線 5/10/20MA（疊在主圖；用 store 的後端值，不在前端計算）
+  registerIndicator<{ ma5: number | null; ma10: number | null; ma20: number | null }>({
+    name: 'MA_API',
+    shortName: 'MA',
+    series: IndicatorSeries.Price,
+    precision: 2,
+    figures: [
+      { key: 'ma5', title: 'MA5: ', type: 'line', styles: () => ({ color: themeColor('series-amber') }) },
+      { key: 'ma10', title: 'MA10: ', type: 'line', styles: () => ({ color: themeColor('series-violet') }) },
+      { key: 'ma20', title: 'MA20: ', type: 'line', styles: () => ({ color: themeColor('series-blue') }) }
+    ],
+    calc: (dataList) =>
+      dataList.map((d) => ({ ma5: get(d, 'ma5'), ma10: get(d, 'ma10'), ma20: get(d, 'ma20') }))
+  });
+
+  // KD(9,3,3)（用 store 的後端值）
+  registerIndicator<{ k: number | null; d: number | null }>({
+    name: 'KD_API',
+    shortName: 'KD',
+    precision: 2,
+    minValue: 0,
+    maxValue: 100,
+    figures: [
+      { key: 'k', title: 'K: ', type: 'line', styles: () => ({ color: themeColor('series-amber') }) },
+      { key: 'd', title: 'D: ', type: 'line', styles: () => ({ color: themeColor('series-violet') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ k: get(d, 'kdK'), d: get(d, 'kdD') }))
+  });
 
   // 成交量 (僅往上長，紅綠靠顏色區分)
   registerIndicator<{ value: number | null }>({

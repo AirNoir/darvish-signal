@@ -38,6 +38,13 @@ export interface DailyDataItem {
   foreign_net_10d_avg?: number
   foreign_net_15d_avg?: number
   foreign_net_30d_avg?: number
+  // 價格均線（收盤價 5/10/20 日）與 KD(9,3,3)：後端算好，前端不再自算。
+  // 當天盤中那筆尚未計算時為 null
+  ma5?: number | null
+  ma10?: number | null
+  ma20?: number | null
+  kd_k?: number | null
+  kd_d?: number | null
   rsi_9?: number
   rsi_14?: number
   macd?: number

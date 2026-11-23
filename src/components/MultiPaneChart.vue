@@ -64,7 +64,7 @@ const INDICATOR_NAME: Record<string, string> = {
   bollinger: 'BB_PCT',
   rsi: 'RSI_API',
   macd: 'MACD_API',
-  kd: 'KDJ'
+  kd: 'KD_API'
 };
 
 const isVisible = (key: string, s: IndicatorSettings): boolean => {
@@ -104,6 +104,8 @@ const buildKlineData = () =>
     }));
 
 const buildExtras = () => {
+  // kdData 只含 K、D 有值的日子，不與 stockData 逐筆對齊 → 以日期查
+  const kdByTime = new Map(store.kdData.map((k) => [k.time, k]));
   const records: Array<{ timestamp: number; values: ExtraValues }> = [];
   store.stockData.forEach((d, i) => {
     const ts = tsOf(d.time);
@@ -120,9 +122,16 @@ const buildExtras = () => {
     const fhp = store.foreignHoldingPctData[i];
     const ihp = store.instiHoldingPctData[i];
     const mrh = store.majorRetailHoldingData[i];
+    const pma = store.priceMAData[i];
+    const kd = kdByTime.get(d.time);
     records.push({
       timestamp: ts,
       values: {
+        ma5: pma?.ma5,
+        ma10: pma?.ma10,
+        ma20: pma?.ma20,
+        kdK: kd?.k,
+        kdD: kd?.d,
         foreignNet: inst?.foreign,
         trustNet: inst?.trust,
         turnoverRate: tr?.value,
@@ -247,7 +256,10 @@ const tipLinesForPane = (paneId: string, k: { open: number; close: number; volum
       const m = store.macdData[idx];
       return [`MACD ${fmt(m?.macd)}`, `Signal ${fmt(m?.signal)}`, `Hist ${fmt(m?.histogram)}`];
     }
-    case 'kd': return ['KDJ'];
+    case 'kd': {
+      const kd = store.kdData.find((k) => k.time === store.stockData[idx]?.time);
+      return [`K ${fmt(kd?.k)}`, `D ${fmt(kd?.d)}`];
+    }
     default: return [];
   }
 };
@@ -490,7 +502,7 @@ onMounted(() => {
       }
     });
     chart.createIndicator(
-      { name: 'MA', calcParams: [5, 10, 20] },
+      { name: 'MA_API' },
       false,
       { id: 'candle_pane' }
     );
