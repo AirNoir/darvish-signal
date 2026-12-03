@@ -102,6 +102,13 @@ export interface MajorRetailHoldingData {
   retail: number | null;
 }
 
+// 大盤專屬：台指期未平倉淨口數（外資 / 三大法人合計）
+export interface FuturesOiData {
+  time: string;
+  foreign: number | null;
+  total: number | null;
+}
+
 // Indicator settings for visibility control
 export interface IndicatorSettings {
   // 價量指標
@@ -126,6 +133,10 @@ export interface IndicatorSettings {
   macd: boolean;
   bollinger: boolean;
   kd: boolean;
+  // 大盤專屬（個股無資料）
+  futuresOi: boolean;
+  twVix: boolean;
+  dayTradePct: boolean;
 }
 
 // FinMind API response

@@ -191,6 +191,14 @@ export interface MarketData {
   foreign_net: number
   margin_balance: number
   margin_balance_change: number
+  // 以下見 frontend-market-integration.md：後端未部署新版的環境不會有這些 key（undefined），
+  // 讀取時一律加預設值（數值 ?? null、訊號 ?? false）。數值缺漏日是 null，不可當 0。
+  txf_foreign_oi_net?: number | null // 台指期外資未平倉淨口數（負 = 淨空單）
+  txf_total_oi_net?: number | null // 台指期三大法人合計未平倉淨口數
+  tw_vix_close?: number | null // 台指 VIX 收盤
+  day_trade_sell_amount_pct?: number | null // 當沖賣出金額佔比，比率（0.2804 = 28.04%）
+  sig_bottom?: boolean // 大盤底部訊號 → K 線買箭頭
+  sig_top?: boolean // 大盤頭部訊號 → K 線賣箭頭（可能與 sig_bottom 同日為 true）
 }
 
 export interface TradeRecord {

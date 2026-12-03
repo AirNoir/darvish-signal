@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import axios from 'axios';
-import type { StockData, FinMindResponse, CandlestickData, VolumeData, KDData, PriceMAData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData } from '../types';
+import type { StockData, FinMindResponse, CandlestickData, VolumeData, KDData, PriceMAData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData, FuturesOiData } from '../types';
 import { useTechnicalAnalysis } from '../composables/useTechnicalAnalysis';
 import { themeColor } from '../theme/palette';
 import { stockApi, CHART_HISTORY_LIMIT, type AlphaPickItem, type PickType, type SellAlertItem, type Stock, type MarketData, type PeriodHoldingItem, type DailyDataItem } from '../api/stockApi';
@@ -11,10 +11,12 @@ const FINMIND_API_BASE = 'https://api.finmindtrade.com/api/v4/data';
 // 大盤（加權指數）以這個哨符 symbol 走和個股相同的載入/路由流程
 export const MARKET_SYMBOL = 'TAIEX';
 
-// 大盤 (getMarket) 僅提供 OHLC / 成交量 / 外資 / 融資；KD 由價格自算。
+// 大盤 (getMarket) 提供 OHLC / 成交量 / 外資 / 融資 / 期貨未平倉 / VIX / 當沖比例；均線與 KD 由價格自算。
 // 其餘指標大盤無資料 → 在大盤模式下從圖表與「指標設定」面板一併隱藏。
-export const MARKET_SUPPORTED_PANE_KEYS = new Set<string>(['volume', 'foreignNet', 'margin', 'kd']);
-export const MARKET_SUPPORTED_SETTING_KEYS = new Set<string>(['volume', 'foreignNet', 'marginBalance', 'marginChange', 'kd']);
+// 大盤專屬指標（窗格 key 與設定 key 相同）→ 個股模式反過來隱藏。
+export const MARKET_ONLY_KEYS = new Set<string>(['futuresOi', 'twVix', 'dayTradePct']);
+export const MARKET_SUPPORTED_PANE_KEYS = new Set<string>(['volume', 'foreignNet', 'margin', 'kd', ...MARKET_ONLY_KEYS]);
+export const MARKET_SUPPORTED_SETTING_KEYS = new Set<string>(['volume', 'foreignNet', 'marginBalance', 'marginChange', 'kd', ...MARKET_ONLY_KEYS]);
 
 export type ApiSource = 'finmind' | 'darvish'
 
@@ -147,6 +149,16 @@ export const useStockStore = defineStore('stock', () => {
   const foreignHoldingPctData = ref<HoldingPctData[]>([]);
   const instiHoldingPctData = ref<HoldingPctData[]>([]);
   const majorRetailHoldingData = ref<MajorRetailHoldingData[]>([]);
+  // 大盤專屬：期貨未平倉（口）、台指 VIX、當沖賣出金額佔比（%，已 ×100）
+  const futuresOiData = ref<FuturesOiData[]>([]);
+  const twVixData = ref<TurnoverRateData[]>([]);
+  const dayTradePctData = ref<TurnoverRateData[]>([]);
+
+  const clearMarketOnlyData = () => {
+    futuresOiData.value = [];
+    twVixData.value = [];
+    dayTradePctData.value = [];
+  };
 
   // 大盤是否為目前主圖檢視的標的
   const isMarketView = computed(() => stockId.value === MARKET_SYMBOL);
@@ -185,6 +197,25 @@ export const useStockStore = defineStore('stock', () => {
         balance: m.margin_balance ?? null,
         change: m.margin_balance_change ?? null
       }));
+
+      // 新欄位在後端未部署新版的環境是 undefined → 一律 ?? null，缺漏日顯示「--」不當 0
+      futuresOiData.value = sorted.map((m) => ({
+        time: m.trade_date,
+        foreign: m.txf_foreign_oi_net ?? null,
+        total: m.txf_total_oi_net ?? null
+      }));
+      twVixData.value = sorted.map((m) => ({ time: m.trade_date, value: m.tw_vix_close ?? null }));
+      dayTradePctData.value = sorted.map((m) => ({
+        time: m.trade_date,
+        value: m.day_trade_sell_amount_pct != null ? m.day_trade_sell_amount_pct * 100 : null
+      }));
+
+      // 大盤底部 / 頭部訊號 → 與個股 alpha pick / sell 相同的 B / S 箭頭。
+      // 兩者可能同日為 true，各自獨立判斷、兩個都畫。
+      signalMarkers.value = sorted.flatMap((m) => [
+        ...(m.sig_bottom ?? false ? [{ date: m.trade_date, type: 'buy' as const }] : []),
+        ...(m.sig_top ?? false ? [{ date: m.trade_date, type: 'sell' as const }] : [])
+      ]);
 
       // 大盤無資料的指標 → 清空（窗格與設定面板會一併隱藏）
       rsiData.value = [];
@@ -237,6 +268,7 @@ export const useStockStore = defineStore('stock', () => {
     error.value = null;
     signalMarkers.value = [];
     stockName.value = '';
+    clearMarketOnlyData();
 
     if (apiSource.value === 'darvish') {
       try {
@@ -573,6 +605,9 @@ export const useStockStore = defineStore('stock', () => {
     foreignHoldingPctData,
     instiHoldingPctData,
     majorRetailHoldingData,
+    futuresOiData,
+    twVixData,
+    dayTradePctData,
     // Actions
     fetchStockData,
     searchStock,

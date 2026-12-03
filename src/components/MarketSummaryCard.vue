@@ -118,6 +118,17 @@ const formatDate = (dateStr: string) => {
   return date.toLocaleDateString('zh-TW');
 };
 
+// 口數：千分位整數，負號保留（負 = 淨空單）
+const formatLots = (v: number | null | undefined): string =>
+  v == null || !Number.isFinite(v) ? DASH : v.toLocaleString('en-US', { maximumFractionDigits: 0 });
+
+// 當沖賣出金額佔比是比率（0.4725 → 47.25%）
+const formatRatioPct = (v: number | null | undefined): string =>
+  v == null || !Number.isFinite(v) ? DASH : (v * 100).toFixed(2);
+
+const formatVix = (v: number | null | undefined): string =>
+  v == null || !Number.isFinite(v) ? DASH : v.toFixed(2);
+
 const upColor = 'var(--ds-market-up)';
 const downColor = 'var(--ds-market-down)';
 const flowColor = (v: number) => (v >= 0 ? upColor : downColor);
@@ -168,6 +179,9 @@ const flowColor = (v: number) => (v >= 0 ? upColor : downColor);
         {{ priceChange.isPositive ? '+' : '' }}{{ formatTaiex(priceChange.value) }}
         ({{ priceChange.isPositive ? '+' : '' }}{{ priceChange.percent.toFixed(2) }}%)
       </div>
+      <!-- 大盤底部 / 頭部訊號（可能同日都成立，兩個都顯示） -->
+      <span v-if="current.sig_bottom ?? false" class="sig-chip sig-bottom" title="大盤底部訊號">底部訊號</span>
+      <span v-if="current.sig_top ?? false" class="sig-chip sig-top" title="大盤頭部訊號">頭部訊號</span>
     </div>
 
     <!-- Sparkline -->
@@ -237,6 +251,30 @@ const flowColor = (v: number) => (v >= 0 ? upColor : downColor);
         <span class="stat-value">
           <span class="num">{{ formatYi(current.margin_balance) }}</span>
           <span class="unit">億</span>
+        </span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">外資期貨未平倉</span>
+        <span
+          class="stat-value"
+          :style="current.txf_foreign_oi_net != null ? { color: flowColor(current.txf_foreign_oi_net) } : undefined"
+        >
+          <span class="num">{{ formatLots(current.txf_foreign_oi_net) }}</span>
+          <span class="unit">口</span>
+        </span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">台指 VIX</span>
+        <span class="stat-value">
+          <span class="num">{{ formatVix(current.tw_vix_close) }}</span>
+          <span class="unit"></span>
+        </span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">當沖比例</span>
+        <span class="stat-value">
+          <span class="num">{{ formatRatioPct(current.day_trade_sell_amount_pct) }}</span>
+          <span class="unit">%</span>
         </span>
       </div>
     </div>
@@ -431,6 +469,25 @@ const flowColor = (v: number) => (v >= 0 ? upColor : downColor);
   font-weight: 400;
   min-width: 1.5em;
   text-align: left;
+}
+
+.sig-chip {
+  align-self: center;
+  padding: 1px 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+
+.sig-bottom {
+  color: var(--ds-chart-buy);
+  background: color-mix(in srgb, var(--ds-chart-buy) 15%, transparent);
+}
+
+.sig-top {
+  color: var(--ds-chart-sell);
+  background: color-mix(in srgb, var(--ds-chart-sell) 15%, transparent);
 }
 
 .market-card-loading {

@@ -2,7 +2,7 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue';
 import { init, dispose, registerOverlay, registerLocale, ActionType, PolygonType, LineType, TooltipShowRule, TooltipShowType } from 'klinecharts';
 import type { Chart, DeepPartial, Styles } from 'klinecharts';
-import { useStockStore, type SignalMarker, MARKET_SUPPORTED_PANE_KEYS } from '../stores/stockStore';
+import { useStockStore, type SignalMarker, MARKET_SUPPORTED_PANE_KEYS, MARKET_ONLY_KEYS } from '../stores/stockStore';
 import { useCustomSignalStore } from '../stores/customSignalStore';
 import type { IndicatorSettings } from '../types';
 import { registerCustomIndicators, setExtraDataMap, formatBig, type ExtraValues } from '../lib/klineIndicators';
@@ -64,7 +64,10 @@ const INDICATOR_NAME: Record<string, string> = {
   bollinger: 'BB_PCT',
   rsi: 'RSI_API',
   macd: 'MACD_API',
-  kd: 'KD_API'
+  kd: 'KD_API',
+  futuresOi: 'FUT_OI',
+  twVix: 'TW_VIX',
+  dayTradePct: 'DAY_TRADE'
 };
 
 const isVisible = (key: string, s: IndicatorSettings): boolean => {
@@ -85,6 +88,9 @@ const isVisible = (key: string, s: IndicatorSettings): boolean => {
     case 'kd': return s.kd;
     case 'rsi': return s.rsi;
     case 'bollinger': return s.bollinger;
+    case 'futuresOi': return s.futuresOi;
+    case 'twVix': return s.twVix;
+    case 'dayTradePct': return s.dayTradePct;
     default: return false;
   }
 };
@@ -124,6 +130,7 @@ const buildExtras = () => {
     const mrh = store.majorRetailHoldingData[i];
     const pma = store.priceMAData[i];
     const kd = kdByTime.get(d.time);
+    const oi = store.futuresOiData[i];
     records.push({
       timestamp: ts,
       values: {
@@ -156,7 +163,11 @@ const buildExtras = () => {
         foreignHoldingPct: fhp?.value,
         instiHoldingPct: ihp?.value,
         majorHolding: mrh?.major,
-        retailHolding: mrh?.retail
+        retailHolding: mrh?.retail,
+        futuresForeignOi: oi?.foreign,
+        futuresTotalOi: oi?.total,
+        twVix: store.twVixData[i]?.value,
+        dayTradePct: store.dayTradePctData[i]?.value
       }
     });
   });
@@ -186,7 +197,7 @@ const reconcileIndicators = () => {
 
   const visible = props.indicatorOrder
     .filter(k => isVisible(k, props.settings))
-    .filter(k => !store.isMarketView || MARKET_SUPPORTED_PANE_KEYS.has(k))
+    .filter(k => (store.isMarketView ? MARKET_SUPPORTED_PANE_KEYS.has(k) : !MARKET_ONLY_KEYS.has(k)))
     .slice(0, 6);
   for (const key of visible) {
     const name = INDICATOR_NAME[key];
@@ -260,6 +271,12 @@ const tipLinesForPane = (paneId: string, k: { open: number; close: number; volum
       const kd = store.kdData.find((k) => k.time === store.stockData[idx]?.time);
       return [`K ${fmt(kd?.k)}`, `D ${fmt(kd?.d)}`];
     }
+    case 'futuresOi': {
+      const o = store.futuresOiData[idx];
+      return [`外資 ${formatBig(o?.foreign)} 口`, `三大法人 ${formatBig(o?.total)} 口`];
+    }
+    case 'twVix': return [`VIX ${fmt(store.twVixData[idx]?.value)}`];
+    case 'dayTradePct': return [`當沖比例 ${fmt(store.dayTradePctData[idx]?.value)}%`];
     default: return [];
   }
 };

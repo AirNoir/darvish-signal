@@ -33,6 +33,10 @@ export interface ExtraValues {
   instiHoldingPct?: number | null;
   majorHolding?: number | null;
   retailHolding?: number | null;
+  futuresForeignOi?: number | null;
+  futuresTotalOi?: number | null;
+  twVix?: number | null;
+  dayTradePct?: number | null;
 }
 
 const lookup = new Map<number, ExtraValues>();
@@ -386,6 +390,48 @@ export function registerCustomIndicators() {
         { title: { text: '散戶', color: themeColor('series-amber') }, value: { text: '', color: themeColor('series-amber') } }
       ]
     })
+  });
+
+  // 大盤專屬：台指期未平倉淨口數（外資柱 + 三大法人合計線；負 = 淨空單）
+  registerIndicator<{ foreign: number | null; total: number | null }>({
+    name: 'FUT_OI',
+    shortName: '期貨未平倉',
+    precision: 0,
+    shouldFormatBigNumber: true,
+    figures: [
+      {
+        key: 'foreign',
+        title: '外資: ',
+        type: 'bar',
+        baseValue: 0,
+        styles: ({ current }) => ({ color: histColor(current.indicatorData?.foreign) })
+      },
+      { key: 'total', title: '三大法人: ', type: 'line', styles: () => ({ color: themeColor('series-blue') }) }
+    ],
+    calc: (dataList) =>
+      dataList.map((d) => ({ foreign: get(d, 'futuresForeignOi'), total: get(d, 'futuresTotalOi') }))
+  });
+
+  // 大盤專屬：台指 VIX 收盤
+  registerIndicator<{ value: number | null }>({
+    name: 'TW_VIX',
+    shortName: '台指 VIX',
+    precision: 2,
+    figures: [
+      { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-pink') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ value: get(d, 'twVix') }))
+  });
+
+  // 大盤專屬：當沖賣出金額佔比 (%)
+  registerIndicator<{ value: number | null }>({
+    name: 'DAY_TRADE',
+    shortName: '當沖比例 %',
+    precision: 2,
+    figures: [
+      { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-violet') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ value: get(d, 'dayTradePct') }))
   });
 
   // MACD（用 store 已算好的值）

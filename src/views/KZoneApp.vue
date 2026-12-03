@@ -91,7 +91,11 @@ const defaultIndicatorSettings = (): IndicatorSettings => ({
   rsi: false,
   macd: false,
   bollinger: false,
-  kd: false
+  kd: false,
+  // 大盤專屬，只在大盤 K 線出現（個股不計入上限）
+  futuresOi: true,
+  twVix: true,
+  dayTradePct: false
 });
 
 // 載入使用者上次的指標設定；合併預設值，讓未來新增的指標自動帶預設、舊殘留鍵被忽略
@@ -124,6 +128,9 @@ watch(indicatorSettings, (val) => {
 const indicatorOrder = ref<string[]>([
   'volume',
   'foreignNet',
+  'futuresOi',
+  'twVix',
+  'dayTradePct',
   'foreignNetMA',
   'volumeMA',
   'turnoverRate',
