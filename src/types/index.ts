@@ -10,12 +10,15 @@ export interface StockData {
   price_limit_down?: boolean; // 當日跌停
 }
 
-// 價格均線（收盤價 5/10/20 日）
+// 價格均線（收盤價 5/10/20 日；大盤另有 60/120/240 日）
 export interface PriceMAData {
   time: string;
   ma5: number | null;
   ma10: number | null;
   ma20: number | null;
+  ma60?: number | null;
+  ma120?: number | null;
+  ma240?: number | null;
 }
 
 export interface KDData {
@@ -128,6 +131,7 @@ export interface IndicatorSettings {
   shortBalance: boolean;
   shortChange: boolean;
   shortMarginRatio: boolean;
+  marginMaintRatio: boolean;
   // 技術指標
   rsi: boolean;
   macd: boolean;

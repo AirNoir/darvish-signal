@@ -36,6 +36,7 @@ const PANE_OF: Record<string, string> = {
   marginBalance: 'margin', marginChange: 'margin',
   shortBalance: 'short', shortChange: 'short',
   shortMarginRatio: 'shortMarginRatio',
+  marginMaintRatio: 'marginMaintRatio',
   rsi: 'rsi', macd: 'macd', bollinger: 'bollinger', kd: 'kd',
   futuresOi: 'futuresOi', twVix: 'twVix', dayTradePct: 'dayTradePct',
 };
@@ -105,6 +106,7 @@ const indicatorGroups = [
       { key: 'shortBalance', label: '融券餘額', description: '融券餘額張數' },
       { key: 'shortChange', label: '融券增減', description: '融券增減張數' },
       { key: 'shortMarginRatio', label: '券資比', description: '融券餘額/融資餘額' },
+      { key: 'marginMaintRatio', label: '融資維持率', description: '個股整體融資維持率 (%)' },
     ]
   },
   {

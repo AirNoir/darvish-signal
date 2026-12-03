@@ -61,6 +61,7 @@ const INDICATOR_NAME: Record<string, string> = {
   margin: 'MARGIN',
   short: 'SHORT',
   shortMarginRatio: 'SMR',
+  marginMaintRatio: 'MMR',
   bollinger: 'BB_PCT',
   rsi: 'RSI_API',
   macd: 'MACD_API',
@@ -84,6 +85,7 @@ const isVisible = (key: string, s: IndicatorSettings): boolean => {
     case 'margin': return s.marginBalance || s.marginChange;
     case 'short': return s.shortBalance || s.shortChange;
     case 'shortMarginRatio': return s.shortMarginRatio;
+    case 'marginMaintRatio': return s.marginMaintRatio;
     case 'macd': return s.macd;
     case 'kd': return s.kd;
     case 'rsi': return s.rsi;
@@ -137,6 +139,9 @@ const buildExtras = () => {
         ma5: pma?.ma5,
         ma10: pma?.ma10,
         ma20: pma?.ma20,
+        ma60: pma?.ma60,
+        ma120: pma?.ma120,
+        ma240: pma?.ma240,
         kdK: kd?.k,
         kdD: kd?.d,
         foreignNet: inst?.foreign,
@@ -154,6 +159,7 @@ const buildExtras = () => {
         shortBalance: short?.balance,
         shortChange: short?.change,
         shortMarginRatio: smr?.value,
+        marginMaintRatio: store.marginMaintRatioData[i]?.value,
         bbPercentB: boll?.percentB,
         rsi9: rsi?.rsi9,
         rsi14: rsi?.rsi14,
@@ -194,6 +200,14 @@ const reconcileIndicators = () => {
     });
   }
   paneIndicatorMap.clear();
+
+  // 主圖長天期均線（60/120/240MA）只有大盤有資料 → 個股模式移除，避免圖例出現一排空值
+  const hasLongMA = !!(all && all.get('candle_pane')?.has('MA_LONG_API'));
+  if (store.isMarketView && !hasLongMA) {
+    chart.createIndicator({ name: 'MA_LONG_API' }, true, { id: 'candle_pane' });
+  } else if (!store.isMarketView && hasLongMA) {
+    chart.removeIndicator('candle_pane', 'MA_LONG_API');
+  }
 
   const visible = props.indicatorOrder
     .filter(k => isVisible(k, props.settings))
@@ -258,6 +272,7 @@ const tipLinesForPane = (paneId: string, k: { open: number; close: number; volum
       return lines;
     }
     case 'shortMarginRatio': return [`券資比 ${fmt(store.shortMarginRatioData[idx]?.value)}%`];
+    case 'marginMaintRatio': return [`融資維持率 ${fmt(store.marginMaintRatioData[idx]?.value)}%`];
     case 'bollinger': return [`%B ${fmt(store.bollingerData[idx]?.percentB)}`];
     case 'rsi': {
       const r = store.rsiData[idx];

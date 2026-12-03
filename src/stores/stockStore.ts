@@ -11,7 +11,7 @@ const FINMIND_API_BASE = 'https://api.finmindtrade.com/api/v4/data';
 // 大盤（加權指數）以這個哨符 symbol 走和個股相同的載入/路由流程
 export const MARKET_SYMBOL = 'TAIEX';
 
-// 大盤 (getMarket) 提供 OHLC / 成交量 / 外資 / 融資 / 期貨未平倉 / VIX / 當沖比例；均線與 KD 由價格自算。
+// 大盤 (getMarket) 提供 OHLC / 成交量 / 外資 / 融資 / 期貨未平倉 / VIX / 當沖比例 / 均線 / KD。
 // 其餘指標大盤無資料 → 在大盤模式下從圖表與「指標設定」面板一併隱藏。
 // 大盤專屬指標（窗格 key 與設定 key 相同）→ 個股模式反過來隱藏。
 export const MARKET_ONLY_KEYS = new Set<string>(['futuresOi', 'twVix', 'dayTradePct']);
@@ -116,21 +116,29 @@ export const useStockStore = defineStore('stock', () => {
       }));
   });
 
-  // 價格均線（5/10/20MA）與 KD：個股走後端欄位（ma5/ma10/ma20、kd_k/kd_d）；
-  // 後端沒有這兩組欄位的來源（大盤 /api/market、FinMind）才退回前端自算。
+  // 價格均線與 KD：個股（ma5/ma10/ma20、kd_k/kd_d）與大盤（另有 ma60/ma120/ma240）都走後端欄位；
+  // 後端沒有這兩組欄位的來源（FinMind、尚未部署新版的 /api/market）才退回前端自算。
   // kdData 只放 K、D 都有值的日子；缺值日查不到 → 自訂訊號視為資料不足。
   const priceMAData = ref<PriceMAData[]>([]);
   const kdData = ref<KDData[]>([]);
 
-  const computeLocalPriceIndicators = (data: StockData[]) => {
+  const computeLocalPriceIndicators = (data: StockData[], withLongMA = false) => {
     const ma5 = calculateMA(data, 5);
     const ma10 = calculateMA(data, 10);
     const ma20 = calculateMA(data, 20);
+    const long = withLongMA
+      ? { ma60: calculateMA(data, 60), ma120: calculateMA(data, 120), ma240: calculateMA(data, 240) }
+      : null;
     priceMAData.value = data.map((d, i) => ({
       time: d.time,
       ma5: ma5[i] ?? null,
       ma10: ma10[i] ?? null,
-      ma20: ma20[i] ?? null
+      ma20: ma20[i] ?? null,
+      ...(long && {
+        ma60: long.ma60[i] ?? null,
+        ma120: long.ma120[i] ?? null,
+        ma240: long.ma240[i] ?? null
+      })
     }));
     kdData.value = calculateKD(data, 9, 3, 3);
   };
@@ -146,6 +154,8 @@ export const useStockStore = defineStore('stock', () => {
   const marginData = ref<MarginData[]>([]);
   const shortData = ref<ShortData[]>([]);
   const shortMarginRatioData = ref<ShortMarginRatioData[]>([]);
+  // 融資維持率（%，已 ×100）；個股專屬，缺漏日為 null
+  const marginMaintRatioData = ref<ShortMarginRatioData[]>([]);
   const foreignHoldingPctData = ref<HoldingPctData[]>([]);
   const instiHoldingPctData = ref<HoldingPctData[]>([]);
   const majorRetailHoldingData = ref<MajorRetailHoldingData[]>([]);
@@ -183,7 +193,26 @@ export const useStockStore = defineStore('stock', () => {
         volume: m.total_volume
       }));
       stockId.value = MARKET_SYMBOL;
-      computeLocalPriceIndicators(stockData.value);
+
+      // 均線 / KD：後端用完整歷史算好，直接用（自己用 limit 筆資料算不出 ma240）。
+      // 後端尚未部署新版的環境整批都沒有這些 key → 才退回前端自算。
+      const hasBackendIndicators = sorted.some((m) => m.ma5 !== undefined || m.kd_k !== undefined);
+      if (hasBackendIndicators) {
+        priceMAData.value = sorted.map((m) => ({
+          time: m.trade_date,
+          ma5: m.ma5 ?? null,
+          ma10: m.ma10 ?? null,
+          ma20: m.ma20 ?? null,
+          ma60: m.ma60 ?? null,
+          ma120: m.ma120 ?? null,
+          ma240: m.ma240 ?? null
+        }));
+        kdData.value = sorted.flatMap((m) =>
+          m.kd_k != null && m.kd_d != null ? [{ time: m.trade_date, k: m.kd_k, d: m.kd_d }] : []
+        );
+      } else {
+        computeLocalPriceIndicators(stockData.value, true);
+      }
 
       // 外資買賣超（金額）、融資餘額/增減 — 大盤有資料
       institutionalData.value = sorted.map((m) => ({
@@ -226,6 +255,7 @@ export const useStockStore = defineStore('stock', () => {
       foreignNetMAData.value = [];
       shortData.value = [];
       shortMarginRatioData.value = [];
+      marginMaintRatioData.value = [];
       foreignHoldingPctData.value = [];
       instiHoldingPctData.value = [];
       majorRetailHoldingData.value = [];
@@ -382,6 +412,12 @@ export const useStockStore = defineStore('stock', () => {
         shortMarginRatioData.value = sorted.map((item) => ({
           time: item.trade_date,
           value: item.short_margin_ratio != null ? item.short_margin_ratio * 100 : null
+        }));
+
+        // 融資維持率是比率（1.6805 → 168.05%）；無融資餘額 / 缺漏日 / 後端未部署新版 → null，不當 0
+        marginMaintRatioData.value = sorted.map((item) => ({
+          time: item.trade_date,
+          value: item.margin_maint_ratio != null ? item.margin_maint_ratio * 100 : null
         }));
 
         foreignHoldingPctData.value = sorted.map((item) => ({
@@ -602,6 +638,7 @@ export const useStockStore = defineStore('stock', () => {
     marginData,
     shortData,
     shortMarginRatioData,
+    marginMaintRatioData,
     foreignHoldingPctData,
     instiHoldingPctData,
     majorRetailHoldingData,

@@ -6,6 +6,9 @@ export interface ExtraValues {
   ma5?: number | null;
   ma10?: number | null;
   ma20?: number | null;
+  ma60?: number | null;
+  ma120?: number | null;
+  ma240?: number | null;
   kdK?: number | null;
   kdD?: number | null;
   foreignNet?: number | null;
@@ -23,6 +26,7 @@ export interface ExtraValues {
   shortBalance?: number | null;
   shortChange?: number | null;
   shortMarginRatio?: number | null;
+  marginMaintRatio?: number | null;
   bbPercentB?: number | null;
   rsi9?: number | null;
   rsi14?: number | null;
@@ -99,6 +103,21 @@ export function registerCustomIndicators() {
     ],
     calc: (dataList) =>
       dataList.map((d) => ({ ma5: get(d, 'ma5'), ma10: get(d, 'ma10'), ma20: get(d, 'ma20') }))
+  });
+
+  // 大盤專屬：長天期均線 60/120/240MA（疊在主圖；後端用完整歷史算好的值）
+  registerIndicator<{ ma60: number | null; ma120: number | null; ma240: number | null }>({
+    name: 'MA_LONG_API',
+    shortName: 'MA',
+    series: IndicatorSeries.Price,
+    precision: 2,
+    figures: [
+      { key: 'ma60', title: 'MA60: ', type: 'line', styles: () => ({ color: themeColor('series-pink') }) },
+      { key: 'ma120', title: 'MA120: ', type: 'line', styles: () => ({ color: themeColor('series-green') }) },
+      { key: 'ma240', title: 'MA240: ', type: 'line', styles: () => ({ color: themeColor('series-purple') }) }
+    ],
+    calc: (dataList) =>
+      dataList.map((d) => ({ ma60: get(d, 'ma60'), ma120: get(d, 'ma120'), ma240: get(d, 'ma240') }))
   });
 
   // KD(9,3,3)（用 store 的後端值）
@@ -268,6 +287,17 @@ export function registerCustomIndicators() {
       { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-pink') }) }
     ],
     calc: (dataList) => dataList.map((d) => ({ value: get(d, 'shortMarginRatio') }))
+  });
+
+  // 融資維持率 (%)：個股整體數值，可能低於 100，Y 軸依資料自動調整
+  registerIndicator<{ value: number | null }>({
+    name: 'MMR',
+    shortName: '融資維持率 %',
+    precision: 2,
+    figures: [
+      { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-amber') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ value: get(d, 'marginMaintRatio') }))
   });
 
   // 布林 %B (replaces band view with the existing %B sub-pane behavior)

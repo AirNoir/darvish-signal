@@ -31,6 +31,9 @@ export interface DailyDataItem {
   margin_balance?: number
   short_balance?: number
   short_margin_ratio?: number
+  // 融資維持率，比率（1.6805 = 168.05%）；個股整體數值，無融資餘額或資料缺漏日為 null。
+  // 後端未部署新版的環境沒有這個 key（undefined）→ 讀取時 ?? null。見 frontend-daily-margin-maint-ratio-integration.md
+  margin_maint_ratio?: number | null
   vol_ma5?: number
   vol_ma10?: number
   vol_ma20?: number
@@ -199,6 +202,16 @@ export interface MarketData {
   day_trade_sell_amount_pct?: number | null // 當沖賣出金額佔比，比率（0.2804 = 28.04%）
   sig_bottom?: boolean // 大盤底部訊號 → K 線買箭頭
   sig_top?: boolean // 大盤頭部訊號 → K 線賣箭頭（可能與 sig_bottom 同日為 true）
+  // 加權指數均線（點）與 KD：後端用完整歷史算好，直接用、不要用回傳的資料重算（limit 不夠長算不出 ma240）。
+  // 資料天數不足或當日指標尚未算出時為 null。
+  kd_k?: number | null
+  kd_d?: number | null
+  ma5?: number | null
+  ma10?: number | null
+  ma20?: number | null
+  ma60?: number | null
+  ma120?: number | null
+  ma240?: number | null
 }
 
 export interface TradeRecord {
