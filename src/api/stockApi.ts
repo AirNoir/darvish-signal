@@ -31,13 +31,29 @@ export interface DailyDataItem {
   margin_balance?: number
   short_balance?: number
   short_margin_ratio?: number
+  // 融資維持率，比率（1.6805 = 168.05%）；個股整體數值，無融資餘額或資料缺漏日為 null。
+  // 後端未部署新版的環境沒有這個 key（undefined）→ 讀取時 ?? null。見 frontend-daily-margin-maint-ratio-integration.md
+  margin_maint_ratio?: number | null
   vol_ma5?: number
   vol_ma10?: number
   vol_ma20?: number
   foreign_net_5d_avg?: number
   foreign_net_10d_avg?: number
   foreign_net_15d_avg?: number
+  foreign_net_20d_avg?: number
   foreign_net_30d_avg?: number
+  trust_net_5d_avg?: number
+  trust_net_10d_avg?: number
+  trust_net_15d_avg?: number
+  trust_net_20d_avg?: number
+  trust_net_30d_avg?: number
+  // 價格均線（收盤價 5/10/20 日）與 KD(9,3,3)：後端算好，前端不再自算。
+  // 當天盤中那筆尚未計算時為 null
+  ma5?: number | null
+  ma10?: number | null
+  ma20?: number | null
+  kd_k?: number | null
+  kd_d?: number | null
   rsi_9?: number
   rsi_14?: number
   macd?: number
@@ -178,6 +194,24 @@ export interface MarketData {
   foreign_net: number
   margin_balance: number
   margin_balance_change: number
+  // 以下見 frontend-market-integration.md：後端未部署新版的環境不會有這些 key（undefined），
+  // 讀取時一律加預設值（數值 ?? null、訊號 ?? false）。數值缺漏日是 null，不可當 0。
+  txf_foreign_oi_net?: number | null // 台指期外資未平倉淨口數（負 = 淨空單）
+  txf_total_oi_net?: number | null // 台指期三大法人合計未平倉淨口數
+  tw_vix_close?: number | null // 台指 VIX 收盤
+  day_trade_sell_amount_pct?: number | null // 當沖賣出金額佔比，比率（0.2804 = 28.04%）
+  sig_bottom?: boolean // 大盤底部訊號 → K 線買箭頭
+  sig_top?: boolean // 大盤頭部訊號 → K 線賣箭頭（可能與 sig_bottom 同日為 true）
+  // 加權指數均線（點）與 KD：後端用完整歷史算好，直接用、不要用回傳的資料重算（limit 不夠長算不出 ma240）。
+  // 資料天數不足或當日指標尚未算出時為 null。
+  kd_k?: number | null
+  kd_d?: number | null
+  ma5?: number | null
+  ma10?: number | null
+  ma20?: number | null
+  ma60?: number | null
+  ma120?: number | null
+  ma240?: number | null
 }
 
 export interface TradeRecord {
@@ -235,6 +269,56 @@ export interface FavoriteGroupItem extends FavoriteItem {
 export interface FavoriteGroupName {
   group_no: number
   name: string
+}
+
+// --- 自訂訊號（/api/custom-signals，見 frontend-custom-signal-integration.md） ---
+export type CustomSignalSide = 'long' | 'short'
+export type CustomSignalOp = 'gt' | 'lt'
+export type CustomSignalKind =
+  | 'vol_ma'
+  | 'insti_avg'
+  | 'margin_balance'
+  | 'short_balance'
+  | 'short_margin_ratio'
+  | 'rsi'
+  | 'macd_hist'
+  | 'bb_percent_b'
+  | 'kd_k'
+  | 'kd_cross'
+  | 'price_ma'
+
+// 後端只保留這些欄位；各 kind 必填欄位見文件 §2.2
+export interface CustomSignalCondition {
+  id: string // 前端產生，1–64 字元，同一陣列內唯一
+  side: CustomSignalSide
+  kind: CustomSignalKind
+  op?: CustomSignalOp
+  value?: number
+  period?: number
+  entity?: 'foreign' | 'trust'
+  cross?: 'golden' | 'death'
+}
+
+// GET /api/custom-signals 的 items[]；GET/PUT 單檔回應沒有 name / created_time
+export interface CustomSignalItem {
+  symbol: string
+  name?: string
+  enabled: boolean // 使用者自己的開關
+  active: boolean // 是否在會員上限內（false = 超過上限，未生效，不畫標記）
+  conditions: CustomSignalCondition[]
+  created_time?: string
+  updated_time: string | null
+}
+
+export interface CustomSignalList {
+  max_stocks: number
+  max_conditions_per_side: number
+  items: CustomSignalItem[] // 依 created_time 由舊到新；沒有設定時是 []
+}
+
+export interface CustomSignalPayload {
+  enabled: boolean
+  conditions: CustomSignalCondition[] // 整份覆寫
 }
 
 // 401 專用錯誤：呼叫端可用 instanceof 區分「需要重新登入」與一般失敗。
@@ -385,6 +469,28 @@ export const stockApi = {
       `${API_BASE_URL}/api/favorites/groups/${groupNo}/${encodeURIComponent(symbol)}`,
       { method: 'DELETE' }
     )
+  },
+
+  // 自訂訊號（一律需要登入；max_stocks / max_conditions_per_side 以 GET 回傳值為準）
+  async getCustomSignals(): Promise<CustomSignalList> {
+    return apiFetch<CustomSignalList>(`${API_BASE_URL}/api/custom-signals`)
+  },
+
+  // 200 回後端正規化後的設定（conditions 以它為準）。
+  // 400 body.error：'invalid request' | 'invalid conditions[i].field' | 'enabled requires conditions' | 'too many conditions'
+  // 404 { error: 'stock not found' }；409 { error: 'custom signal limit reached', limit }（新增第 N+1 檔）
+  async putCustomSignal(symbol: string, payload: CustomSignalPayload): Promise<CustomSignalItem> {
+    return apiFetch<CustomSignalItem>(`${API_BASE_URL}/api/custom-signals/${encodeURIComponent(symbol)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    })
+  },
+
+  // 204；本來就沒有設定、股票不存在也回 204
+  async deleteCustomSignal(symbol: string): Promise<void> {
+    await apiFetch<null>(`${API_BASE_URL}/api/custom-signals/${encodeURIComponent(symbol)}`, {
+      method: 'DELETE'
+    })
   },
 
   // 群組改名（文件 §3.4）：名稱請先用 favoritesStore.normalizeGroupName 檢查。

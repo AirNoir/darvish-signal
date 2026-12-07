@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import type { IndicatorSettings } from '../types';
 import { trackEvent } from '../lib/analytics';
-import { useStockStore, MARKET_SUPPORTED_SETTING_KEYS } from '../stores/stockStore';
+import { useStockStore, MARKET_SUPPORTED_SETTING_KEYS, MARKET_ONLY_KEYS } from '../stores/stockStore';
 
 const store = useStockStore();
 
@@ -36,13 +36,15 @@ const PANE_OF: Record<string, string> = {
   marginBalance: 'margin', marginChange: 'margin',
   shortBalance: 'short', shortChange: 'short',
   shortMarginRatio: 'shortMarginRatio',
+  marginMaintRatio: 'marginMaintRatio',
   rsi: 'rsi', macd: 'macd', bollinger: 'bollinger', kd: 'kd',
+  futuresOi: 'futuresOi', twVix: 'twVix', dayTradePct: 'dayTradePct',
 };
 
-// 某個指標在目前模式下是否計入上限：大盤模式只計有支援（可見）的指標，
-// 避免被隱藏但仍開啟的指標（如預設開的投信）佔掉額度
+// 某個指標在目前模式下是否計入上限：只計目前模式可見的指標，
+// 避免被隱藏但仍開啟的指標（如大盤下的投信、個股下的 VIX）佔掉額度
 const isCountable = (key: string): boolean =>
-  !store.isMarketView || MARKET_SUPPORTED_SETTING_KEYS.has(key);
+  store.isMarketView ? MARKET_SUPPORTED_SETTING_KEYS.has(key) : !MARKET_ONLY_KEYS.has(key);
 
 // 目前已開啟且可見的指標所佔的「窗格」集合
 const enabledPanes = computed(() => {
@@ -104,6 +106,7 @@ const indicatorGroups = [
       { key: 'shortBalance', label: '融券餘額', description: '融券餘額張數' },
       { key: 'shortChange', label: '融券增減', description: '融券增減張數' },
       { key: 'shortMarginRatio', label: '券資比', description: '融券餘額/融資餘額' },
+      { key: 'marginMaintRatio', label: '融資維持率', description: '個股整體融資維持率 (%)' },
     ]
   },
   {
@@ -116,15 +119,23 @@ const indicatorGroups = [
       { key: 'kd', label: 'KD', description: 'KD 隨機指標' },
     ]
   },
+  {
+    id: 'marketSentiment',
+    title: '期貨與市場情緒',
+    items: [
+      { key: 'futuresOi', label: '期貨未平倉', description: '台指期外資 / 三大法人未平倉淨口數' },
+      { key: 'twVix', label: '台指 VIX', description: '台指選擇權波動率指數' },
+      { key: 'dayTradePct', label: '當沖比例', description: '當沖賣出金額佔比 (%)' },
+    ]
+  },
 ];
 
-// 大盤模式只顯示有資料的指標；個股顯示全部
-const visibleGroups = computed(() => {
-  if (!store.isMarketView) return indicatorGroups;
-  return indicatorGroups
-    .map(g => ({ ...g, items: g.items.filter(i => MARKET_SUPPORTED_SETTING_KEYS.has(i.key)) }))
-    .filter(g => g.items.length > 0);
-});
+// 大盤模式只顯示有資料的指標；個股隱藏大盤專屬指標
+const visibleGroups = computed(() =>
+  indicatorGroups
+    .map(g => ({ ...g, items: g.items.filter(i => isCountable(i.key)) }))
+    .filter(g => g.items.length > 0)
+);
 
 // Get all indicator keys (大盤模式只計入可顯示的，全開/全關才不會誤觸隱藏指標)
 const allKeys = computed(() => visibleGroups.value.flatMap(g => g.items.map(i => i.key)));

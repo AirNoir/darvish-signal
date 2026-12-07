@@ -88,10 +88,15 @@ const defaultIndicatorSettings = (): IndicatorSettings => ({
   shortBalance: false,
   shortChange: false,
   shortMarginRatio: false,
+  marginMaintRatio: false,
   rsi: false,
   macd: false,
   bollinger: false,
-  kd: false
+  kd: false,
+  // 大盤專屬，只在大盤 K 線出現（個股不計入上限）
+  futuresOi: true,
+  twVix: true,
+  dayTradePct: false
 });
 
 // 載入使用者上次的指標設定；合併預設值，讓未來新增的指標自動帶預設、舊殘留鍵被忽略
@@ -124,6 +129,9 @@ watch(indicatorSettings, (val) => {
 const indicatorOrder = ref<string[]>([
   'volume',
   'foreignNet',
+  'futuresOi',
+  'twVix',
+  'dayTradePct',
   'foreignNetMA',
   'volumeMA',
   'turnoverRate',
@@ -134,6 +142,7 @@ const indicatorOrder = ref<string[]>([
   'margin',
   'short',
   'shortMarginRatio',
+  'marginMaintRatio',
   'macd',
   'kd',
   'rsi',
@@ -335,7 +344,7 @@ watch(() => store.stockId, (id) => {
           @click="openCustomSignal('desktop')"
           :class="[
             'shrink-0 whitespace-nowrap px-2 py-1 text-sm font-medium rounded transition-colors',
-            customSignal.enabled
+            customSignal.isActive
               ? 'bg-accent text-fg-on-accent'
               : 'bg-control text-fg-secondary hover:bg-control-hover'
           ]"
@@ -400,10 +409,10 @@ watch(() => store.stockId, (id) => {
         @click="openCustomSignal('mobile')"
         :class="[
           'w-full px-3 py-1.5 text-sm font-medium rounded transition-colors text-left',
-          customSignal.enabled ? 'bg-accent text-fg-on-accent' : 'bg-control text-fg-secondary hover:bg-control-hover'
+          customSignal.isActive ? 'bg-accent text-fg-on-accent' : 'bg-control text-fg-secondary hover:bg-control-hover'
         ]"
       >
-        <span class="flex items-center gap-2">✦ 自訂訊號{{ customSignal.enabled ? '（啟用中）' : '' }}</span>
+        <span class="flex items-center gap-2">✦ 自訂訊號{{ customSignal.isActive ? '（啟用中）' : '' }}</span>
       </button>
       <button
         @click="showMobileAlphaPick = !showMobileAlphaPick; showMobileMenu = false"

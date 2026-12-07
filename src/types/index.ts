@@ -10,11 +10,15 @@ export interface StockData {
   price_limit_down?: boolean; // 當日跌停
 }
 
-// Technical analysis results
-export interface TechnicalIndicators {
-  ma5: (number | null)[];
-  ma20: (number | null)[];
-  kd: KDData[];
+// 價格均線（收盤價 5/10/20 日；大盤另有 60/120/240 日）
+export interface PriceMAData {
+  time: string;
+  ma5: number | null;
+  ma10: number | null;
+  ma20: number | null;
+  ma60?: number | null;
+  ma120?: number | null;
+  ma240?: number | null;
 }
 
 export interface KDData {
@@ -101,6 +105,13 @@ export interface MajorRetailHoldingData {
   retail: number | null;
 }
 
+// 大盤專屬：台指期未平倉淨口數（外資 / 三大法人合計）
+export interface FuturesOiData {
+  time: string;
+  foreign: number | null;
+  total: number | null;
+}
+
 // Indicator settings for visibility control
 export interface IndicatorSettings {
   // 價量指標
@@ -120,11 +131,16 @@ export interface IndicatorSettings {
   shortBalance: boolean;
   shortChange: boolean;
   shortMarginRatio: boolean;
+  marginMaintRatio: boolean;
   // 技術指標
   rsi: boolean;
   macd: boolean;
   bollinger: boolean;
   kd: boolean;
+  // 大盤專屬（個股無資料）
+  futuresOi: boolean;
+  twVix: boolean;
+  dayTradePct: boolean;
 }
 
 // FinMind API response

@@ -105,6 +105,12 @@ export const useAuthStore = defineStore('auth', () => {
     showLoginModal.value = false;
   };
 
+  // 其他地方（Telegram 綁定輪詢 / 解綁）拿到最新 user 時同步進來並持久化
+  const setUser = (u: AuthUser) => {
+    user.value = u;
+    persist();
+  };
+
   const signOut = () => {
     user.value = null;
     token.value = null;
@@ -156,6 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
     openLogin,
     closeLogin,
     signOut,
+    setUser,
     validate,
     handleUnauthorized
   };

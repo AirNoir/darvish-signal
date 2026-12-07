@@ -1,20 +1,22 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import axios from 'axios';
-import type { StockData, FinMindResponse, TechnicalIndicators, CandlestickData, LineData, VolumeData, KDData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData } from '../types';
+import type { StockData, FinMindResponse, CandlestickData, VolumeData, KDData, PriceMAData, RSIData, MACDData, BollingerData, InstitutionalData, TurnoverRateData, VolumeMAData, ForeignNetMAData, MarginData, ShortData, ShortMarginRatioData, HoldingPctData, MajorRetailHoldingData, FuturesOiData } from '../types';
 import { useTechnicalAnalysis } from '../composables/useTechnicalAnalysis';
 import { themeColor } from '../theme/palette';
-import { stockApi, CHART_HISTORY_LIMIT, type AlphaPickItem, type PickType, type SellAlertItem, type Stock, type MarketData, type PeriodHoldingItem } from '../api/stockApi';
+import { stockApi, CHART_HISTORY_LIMIT, type AlphaPickItem, type PickType, type SellAlertItem, type Stock, type MarketData, type PeriodHoldingItem, type DailyDataItem } from '../api/stockApi';
 
 const FINMIND_API_BASE = 'https://api.finmindtrade.com/api/v4/data';
 
 // 大盤（加權指數）以這個哨符 symbol 走和個股相同的載入/路由流程
 export const MARKET_SYMBOL = 'TAIEX';
 
-// 大盤 (getMarket) 僅提供 OHLC / 成交量 / 外資 / 融資；KD 由價格自算。
+// 大盤 (getMarket) 提供 OHLC / 成交量 / 外資 / 融資 / 期貨未平倉 / VIX / 當沖比例 / 均線 / KD。
 // 其餘指標大盤無資料 → 在大盤模式下從圖表與「指標設定」面板一併隱藏。
-export const MARKET_SUPPORTED_PANE_KEYS = new Set<string>(['volume', 'foreignNet', 'margin', 'kd']);
-export const MARKET_SUPPORTED_SETTING_KEYS = new Set<string>(['volume', 'foreignNet', 'marginBalance', 'marginChange', 'kd']);
+// 大盤專屬指標（窗格 key 與設定 key 相同）→ 個股模式反過來隱藏。
+export const MARKET_ONLY_KEYS = new Set<string>(['futuresOi', 'twVix', 'dayTradePct']);
+export const MARKET_SUPPORTED_PANE_KEYS = new Set<string>(['volume', 'foreignNet', 'margin', 'kd', ...MARKET_ONLY_KEYS]);
+export const MARKET_SUPPORTED_SETTING_KEYS = new Set<string>(['volume', 'foreignNet', 'marginBalance', 'marginChange', 'kd', ...MARKET_ONLY_KEYS]);
 
 export type ApiSource = 'finmind' | 'darvish'
 
@@ -53,7 +55,6 @@ export const useStockStore = defineStore('stock', () => {
   const isLoading = ref<boolean>(false);
   const isPicksLoading = ref<boolean>(false);
   const error = ref<string | null>(null);
-  const indicators = ref<TechnicalIndicators | null>(null);
 
   // API Source
   const apiSource = ref<ApiSource>('darvish');
@@ -68,6 +69,9 @@ export const useStockStore = defineStore('stock', () => {
   const alphaPickDate = ref<string>('');
   const signalMarkers = ref<SignalMarker[]>([]);
   const isLoadingMarkers = ref<boolean>(false);
+  // /api/daily/stock/:symbol 的原始欄位（由舊到新，與 stockData 同索引）。
+  // 自訂訊號依後端規則（kd_k / ma5 / foreign_net_Nd_avg…）直接用原始值判斷，才能和通知一致。
+  const dailyRaw = ref<DailyDataItem[]>([]);
 
   // 同步 hover 的時間點，用於所有圖表同步顯示 tooltip
   const syncedHoverTime = ref<string | null>(null);
@@ -77,7 +81,7 @@ export const useStockStore = defineStore('stock', () => {
     syncedHoverTime.value = time;
   };
 
-  const { computeIndicators } = useTechnicalAnalysis();
+  const { calculateMA, calculateKD } = useTechnicalAnalysis();
 
   // Computed: Candlestick data for K-line chart
   // Filter out records with null/undefined OHLC values to prevent lightweight-charts errors
@@ -112,32 +116,32 @@ export const useStockStore = defineStore('stock', () => {
       }));
   });
 
-  // Computed: MA5 line data
-  const ma5Data = computed<LineData[]>(() => {
-    if (!indicators.value) return [];
-    return stockData.value
-      .map((d, i) => ({
-        time: d.time,
-        value: indicators.value!.ma5[i]
-      }))
-      .filter((d): d is LineData => d.value !== null);
-  });
+  // 價格均線與 KD：個股（ma5/ma10/ma20、kd_k/kd_d）與大盤（另有 ma60/ma120/ma240）都走後端欄位；
+  // 後端沒有這兩組欄位的來源（FinMind、尚未部署新版的 /api/market）才退回前端自算。
+  // kdData 只放 K、D 都有值的日子；缺值日查不到 → 自訂訊號視為資料不足。
+  const priceMAData = ref<PriceMAData[]>([]);
+  const kdData = ref<KDData[]>([]);
 
-  // Computed: MA20 line data
-  const ma20Data = computed<LineData[]>(() => {
-    if (!indicators.value) return [];
-    return stockData.value
-      .map((d, i) => ({
-        time: d.time,
-        value: indicators.value!.ma20[i]
-      }))
-      .filter((d): d is LineData => d.value !== null);
-  });
-
-  // Computed: KD data
-  const kdData = computed<KDData[]>(() => {
-    return indicators.value?.kd ?? [];
-  });
+  const computeLocalPriceIndicators = (data: StockData[], withLongMA = false) => {
+    const ma5 = calculateMA(data, 5);
+    const ma10 = calculateMA(data, 10);
+    const ma20 = calculateMA(data, 20);
+    const long = withLongMA
+      ? { ma60: calculateMA(data, 60), ma120: calculateMA(data, 120), ma240: calculateMA(data, 240) }
+      : null;
+    priceMAData.value = data.map((d, i) => ({
+      time: d.time,
+      ma5: ma5[i] ?? null,
+      ma10: ma10[i] ?? null,
+      ma20: ma20[i] ?? null,
+      ...(long && {
+        ma60: long.ma60[i] ?? null,
+        ma120: long.ma120[i] ?? null,
+        ma240: long.ma240[i] ?? null
+      })
+    }));
+    kdData.value = calculateKD(data, 9, 3, 3);
+  };
 
   // API-provided indicators (computed from raw stockData with API fields)
   const rsiData = ref<RSIData[]>([]);
@@ -150,9 +154,21 @@ export const useStockStore = defineStore('stock', () => {
   const marginData = ref<MarginData[]>([]);
   const shortData = ref<ShortData[]>([]);
   const shortMarginRatioData = ref<ShortMarginRatioData[]>([]);
+  // 融資維持率（%，已 ×100）；個股專屬，缺漏日為 null
+  const marginMaintRatioData = ref<ShortMarginRatioData[]>([]);
   const foreignHoldingPctData = ref<HoldingPctData[]>([]);
   const instiHoldingPctData = ref<HoldingPctData[]>([]);
   const majorRetailHoldingData = ref<MajorRetailHoldingData[]>([]);
+  // 大盤專屬：期貨未平倉（口）、台指 VIX、當沖賣出金額佔比（%，已 ×100）
+  const futuresOiData = ref<FuturesOiData[]>([]);
+  const twVixData = ref<TurnoverRateData[]>([]);
+  const dayTradePctData = ref<TurnoverRateData[]>([]);
+
+  const clearMarketOnlyData = () => {
+    futuresOiData.value = [];
+    twVixData.value = [];
+    dayTradePctData.value = [];
+  };
 
   // 大盤是否為目前主圖檢視的標的
   const isMarketView = computed(() => stockId.value === MARKET_SYMBOL);
@@ -163,6 +179,7 @@ export const useStockStore = defineStore('stock', () => {
     isLoading.value = true;
     error.value = null;
     signalMarkers.value = [];
+    dailyRaw.value = [];
     stockName.value = '加權指數';
     try {
       const data = await stockApi.getMarket(CHART_HISTORY_LIMIT); // newest-first
@@ -176,7 +193,26 @@ export const useStockStore = defineStore('stock', () => {
         volume: m.total_volume
       }));
       stockId.value = MARKET_SYMBOL;
-      indicators.value = computeIndicators(stockData.value);
+
+      // 均線 / KD：後端用完整歷史算好，直接用（自己用 limit 筆資料算不出 ma240）。
+      // 後端尚未部署新版的環境整批都沒有這些 key → 才退回前端自算。
+      const hasBackendIndicators = sorted.some((m) => m.ma5 !== undefined || m.kd_k !== undefined);
+      if (hasBackendIndicators) {
+        priceMAData.value = sorted.map((m) => ({
+          time: m.trade_date,
+          ma5: m.ma5 ?? null,
+          ma10: m.ma10 ?? null,
+          ma20: m.ma20 ?? null,
+          ma60: m.ma60 ?? null,
+          ma120: m.ma120 ?? null,
+          ma240: m.ma240 ?? null
+        }));
+        kdData.value = sorted.flatMap((m) =>
+          m.kd_k != null && m.kd_d != null ? [{ time: m.trade_date, k: m.kd_k, d: m.kd_d }] : []
+        );
+      } else {
+        computeLocalPriceIndicators(stockData.value, true);
+      }
 
       // 外資買賣超（金額）、融資餘額/增減 — 大盤有資料
       institutionalData.value = sorted.map((m) => ({
@@ -191,6 +227,25 @@ export const useStockStore = defineStore('stock', () => {
         change: m.margin_balance_change ?? null
       }));
 
+      // 新欄位在後端未部署新版的環境是 undefined → 一律 ?? null，缺漏日顯示「--」不當 0
+      futuresOiData.value = sorted.map((m) => ({
+        time: m.trade_date,
+        foreign: m.txf_foreign_oi_net ?? null,
+        total: m.txf_total_oi_net ?? null
+      }));
+      twVixData.value = sorted.map((m) => ({ time: m.trade_date, value: m.tw_vix_close ?? null }));
+      dayTradePctData.value = sorted.map((m) => ({
+        time: m.trade_date,
+        value: m.day_trade_sell_amount_pct != null ? m.day_trade_sell_amount_pct * 100 : null
+      }));
+
+      // 大盤底部 / 頭部訊號 → 與個股 alpha pick / sell 相同的 B / S 箭頭。
+      // 兩者可能同日為 true，各自獨立判斷、兩個都畫。
+      signalMarkers.value = sorted.flatMap((m) => [
+        ...(m.sig_bottom ?? false ? [{ date: m.trade_date, type: 'buy' as const }] : []),
+        ...(m.sig_top ?? false ? [{ date: m.trade_date, type: 'sell' as const }] : [])
+      ]);
+
       // 大盤無資料的指標 → 清空（窗格與設定面板會一併隱藏）
       rsiData.value = [];
       macdData.value = [];
@@ -200,6 +255,7 @@ export const useStockStore = defineStore('stock', () => {
       foreignNetMAData.value = [];
       shortData.value = [];
       shortMarginRatioData.value = [];
+      marginMaintRatioData.value = [];
       foreignHoldingPctData.value = [];
       instiHoldingPctData.value = [];
       majorRetailHoldingData.value = [];
@@ -242,6 +298,7 @@ export const useStockStore = defineStore('stock', () => {
     error.value = null;
     signalMarkers.value = [];
     stockName.value = '';
+    clearMarketOnlyData();
 
     if (apiSource.value === 'darvish') {
       try {
@@ -268,9 +325,22 @@ export const useStockStore = defineStore('stock', () => {
           price_limit_down: item.price_limit_down
         }));
         stockId.value = id;
-        indicators.value = computeIndicators(stockData.value);
+        dailyRaw.value = sorted;
 
         // Extract API-provided indicators
+        priceMAData.value = sorted.map((item) => ({
+          time: item.trade_date,
+          ma5: item.ma5 ?? null,
+          ma10: item.ma10 ?? null,
+          ma20: item.ma20 ?? null
+        }));
+
+        kdData.value = sorted.flatMap((item) =>
+          item.kd_k != null && item.kd_d != null
+            ? [{ time: item.trade_date, k: item.kd_k, d: item.kd_d }]
+            : []
+        );
+
         rsiData.value = sorted.map((item) => ({
           time: item.trade_date,
           rsi9: item.rsi_9 ?? null,
@@ -344,6 +414,12 @@ export const useStockStore = defineStore('stock', () => {
           value: item.short_margin_ratio != null ? item.short_margin_ratio * 100 : null
         }));
 
+        // 融資維持率是比率（1.6805 → 168.05%）；無融資餘額 / 缺漏日 / 後端未部署新版 → null，不當 0
+        marginMaintRatioData.value = sorted.map((item) => ({
+          time: item.trade_date,
+          value: item.margin_maint_ratio != null ? item.margin_maint_ratio * 100 : null
+        }));
+
         foreignHoldingPctData.value = sorted.map((item) => ({
           time: item.trade_date,
           value: item.foreign_holding_pct != null ? item.foreign_holding_pct * 100 : null
@@ -391,7 +467,8 @@ export const useStockStore = defineStore('stock', () => {
         }));
 
         stockId.value = id;
-        indicators.value = computeIndicators(stockData.value);
+        dailyRaw.value = [];
+        computeLocalPriceIndicators(stockData.value);
       } catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to fetch stock data';
         console.error('Error fetching stock data:', err);
@@ -534,7 +611,6 @@ export const useStockStore = defineStore('stock', () => {
     isPicksLoading,
     isLoadingMarkers,
     error,
-    indicators,
     apiSource,
     stockList,
     alphaPicks,
@@ -544,13 +620,13 @@ export const useStockStore = defineStore('stock', () => {
     selectedDate,
     alphaPickDate,
     signalMarkers,
+    dailyRaw,
     syncedHoverTime,
     isMarketView,
     // Computed
     candlestickData,
     volumeData,
-    ma5Data,
-    ma20Data,
+    priceMAData,
     kdData,
     rsiData,
     macdData,
@@ -562,9 +638,13 @@ export const useStockStore = defineStore('stock', () => {
     marginData,
     shortData,
     shortMarginRatioData,
+    marginMaintRatioData,
     foreignHoldingPctData,
     instiHoldingPctData,
     majorRetailHoldingData,
+    futuresOiData,
+    twVixData,
+    dayTradePctData,
     // Actions
     fetchStockData,
     searchStock,

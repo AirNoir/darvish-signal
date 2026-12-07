@@ -2,7 +2,7 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue';
 import { init, dispose, registerOverlay, registerLocale, ActionType, PolygonType, LineType, TooltipShowRule, TooltipShowType } from 'klinecharts';
 import type { Chart, DeepPartial, Styles } from 'klinecharts';
-import { useStockStore, type SignalMarker, MARKET_SUPPORTED_PANE_KEYS } from '../stores/stockStore';
+import { useStockStore, type SignalMarker, MARKET_SUPPORTED_PANE_KEYS, MARKET_ONLY_KEYS } from '../stores/stockStore';
 import { useCustomSignalStore } from '../stores/customSignalStore';
 import type { IndicatorSettings } from '../types';
 import { registerCustomIndicators, setExtraDataMap, formatBig, type ExtraValues } from '../lib/klineIndicators';
@@ -61,10 +61,14 @@ const INDICATOR_NAME: Record<string, string> = {
   margin: 'MARGIN',
   short: 'SHORT',
   shortMarginRatio: 'SMR',
+  marginMaintRatio: 'MMR',
   bollinger: 'BB_PCT',
   rsi: 'RSI_API',
   macd: 'MACD_API',
-  kd: 'KDJ'
+  kd: 'KD_API',
+  futuresOi: 'FUT_OI',
+  twVix: 'TW_VIX',
+  dayTradePct: 'DAY_TRADE'
 };
 
 const isVisible = (key: string, s: IndicatorSettings): boolean => {
@@ -81,10 +85,14 @@ const isVisible = (key: string, s: IndicatorSettings): boolean => {
     case 'margin': return s.marginBalance || s.marginChange;
     case 'short': return s.shortBalance || s.shortChange;
     case 'shortMarginRatio': return s.shortMarginRatio;
+    case 'marginMaintRatio': return s.marginMaintRatio;
     case 'macd': return s.macd;
     case 'kd': return s.kd;
     case 'rsi': return s.rsi;
     case 'bollinger': return s.bollinger;
+    case 'futuresOi': return s.futuresOi;
+    case 'twVix': return s.twVix;
+    case 'dayTradePct': return s.dayTradePct;
     default: return false;
   }
 };
@@ -104,6 +112,8 @@ const buildKlineData = () =>
     }));
 
 const buildExtras = () => {
+  // kdData 只含 K、D 有值的日子，不與 stockData 逐筆對齊 → 以日期查
+  const kdByTime = new Map(store.kdData.map((k) => [k.time, k]));
   const records: Array<{ timestamp: number; values: ExtraValues }> = [];
   store.stockData.forEach((d, i) => {
     const ts = tsOf(d.time);
@@ -120,9 +130,20 @@ const buildExtras = () => {
     const fhp = store.foreignHoldingPctData[i];
     const ihp = store.instiHoldingPctData[i];
     const mrh = store.majorRetailHoldingData[i];
+    const pma = store.priceMAData[i];
+    const kd = kdByTime.get(d.time);
+    const oi = store.futuresOiData[i];
     records.push({
       timestamp: ts,
       values: {
+        ma5: pma?.ma5,
+        ma10: pma?.ma10,
+        ma20: pma?.ma20,
+        ma60: pma?.ma60,
+        ma120: pma?.ma120,
+        ma240: pma?.ma240,
+        kdK: kd?.k,
+        kdD: kd?.d,
         foreignNet: inst?.foreign,
         trustNet: inst?.trust,
         turnoverRate: tr?.value,
@@ -138,6 +159,7 @@ const buildExtras = () => {
         shortBalance: short?.balance,
         shortChange: short?.change,
         shortMarginRatio: smr?.value,
+        marginMaintRatio: store.marginMaintRatioData[i]?.value,
         bbPercentB: boll?.percentB,
         rsi9: rsi?.rsi9,
         rsi14: rsi?.rsi14,
@@ -147,7 +169,11 @@ const buildExtras = () => {
         foreignHoldingPct: fhp?.value,
         instiHoldingPct: ihp?.value,
         majorHolding: mrh?.major,
-        retailHolding: mrh?.retail
+        retailHolding: mrh?.retail,
+        futuresForeignOi: oi?.foreign,
+        futuresTotalOi: oi?.total,
+        twVix: store.twVixData[i]?.value,
+        dayTradePct: store.dayTradePctData[i]?.value
       }
     });
   });
@@ -175,9 +201,17 @@ const reconcileIndicators = () => {
   }
   paneIndicatorMap.clear();
 
+  // 主圖長天期均線（60/120/240MA）只有大盤有資料 → 個股模式移除，避免圖例出現一排空值
+  const hasLongMA = !!(all && all.get('candle_pane')?.has('MA_LONG_API'));
+  if (store.isMarketView && !hasLongMA) {
+    chart.createIndicator({ name: 'MA_LONG_API' }, true, { id: 'candle_pane' });
+  } else if (!store.isMarketView && hasLongMA) {
+    chart.removeIndicator('candle_pane', 'MA_LONG_API');
+  }
+
   const visible = props.indicatorOrder
     .filter(k => isVisible(k, props.settings))
-    .filter(k => !store.isMarketView || MARKET_SUPPORTED_PANE_KEYS.has(k))
+    .filter(k => (store.isMarketView ? MARKET_SUPPORTED_PANE_KEYS.has(k) : !MARKET_ONLY_KEYS.has(k)))
     .slice(0, 6);
   for (const key of visible) {
     const name = INDICATOR_NAME[key];
@@ -238,6 +272,7 @@ const tipLinesForPane = (paneId: string, k: { open: number; close: number; volum
       return lines;
     }
     case 'shortMarginRatio': return [`券資比 ${fmt(store.shortMarginRatioData[idx]?.value)}%`];
+    case 'marginMaintRatio': return [`融資維持率 ${fmt(store.marginMaintRatioData[idx]?.value)}%`];
     case 'bollinger': return [`%B ${fmt(store.bollingerData[idx]?.percentB)}`];
     case 'rsi': {
       const r = store.rsiData[idx];
@@ -247,7 +282,16 @@ const tipLinesForPane = (paneId: string, k: { open: number; close: number; volum
       const m = store.macdData[idx];
       return [`MACD ${fmt(m?.macd)}`, `Signal ${fmt(m?.signal)}`, `Hist ${fmt(m?.histogram)}`];
     }
-    case 'kd': return ['KDJ'];
+    case 'kd': {
+      const kd = store.kdData.find((k) => k.time === store.stockData[idx]?.time);
+      return [`K ${fmt(kd?.k)}`, `D ${fmt(kd?.d)}`];
+    }
+    case 'futuresOi': {
+      const o = store.futuresOiData[idx];
+      return [`外資 ${formatBig(o?.foreign)} 口`, `三大法人 ${formatBig(o?.total)} 口`];
+    }
+    case 'twVix': return [`VIX ${fmt(store.twVixData[idx]?.value)}`];
+    case 'dayTradePct': return [`當沖比例 ${fmt(store.dayTradePctData[idx]?.value)}%`];
     default: return [];
   }
 };
@@ -355,8 +399,8 @@ const buildChartStyles = (tooltipRule: TooltipShowRule): DeepPartial<Styles> => 
 const drawSignalOverlays = () => {
   if (!chart) return;
   chart.removeOverlay({ groupId: 'signals' });
-  // 自訂訊號啟用時取代達比 B/S 標記（版面乾淨、避免兩套訊號混讀）
-  const markers: SignalMarker[] = customSignal.enabled
+  // 自訂訊號（已儲存、啟用且在會員上限內）時取代達比 B/S 標記（版面乾淨、避免兩套訊號混讀）
+  const markers: SignalMarker[] = customSignal.isActive
     ? customSignal.markers
     : (store.signalMarkers ?? []);
   const dataByDate = new Map(store.stockData.map(d => [d.time, d]));
@@ -490,7 +534,7 @@ onMounted(() => {
       }
     });
     chart.createIndicator(
-      { name: 'MA', calcParams: [5, 10, 20] },
+      { name: 'MA_API' },
       false,
       { id: 'candle_pane' }
     );
@@ -552,7 +596,7 @@ watch(theme, () => {
 watch(() => store.stockData, () => applyData(), { deep: false });
 watch(() => store.signalMarkers, () => drawSignalOverlays(), { deep: false });
 // 自訂訊號：開關或命中結果變動都重畫標記
-watch(() => [customSignal.enabled, customSignal.markers] as const, () => drawSignalOverlays());
+watch(() => [customSignal.isActive, customSignal.markers] as const, () => drawSignalOverlays());
 // 切換大盤/個股時，支援的指標清單會變 → 重建指標窗格
 watch(() => store.isMarketView, () => reconcileIndicators());
 watch(

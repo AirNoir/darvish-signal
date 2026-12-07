@@ -1,8 +1,16 @@
-import { registerIndicator } from 'klinecharts';
+import { registerIndicator, IndicatorSeries } from 'klinecharts';
 import type { KLineData } from 'klinecharts';
 import { themeColor } from '../theme/palette';
 
 export interface ExtraValues {
+  ma5?: number | null;
+  ma10?: number | null;
+  ma20?: number | null;
+  ma60?: number | null;
+  ma120?: number | null;
+  ma240?: number | null;
+  kdK?: number | null;
+  kdD?: number | null;
   foreignNet?: number | null;
   trustNet?: number | null;
   turnoverRate?: number | null;
@@ -18,6 +26,7 @@ export interface ExtraValues {
   shortBalance?: number | null;
   shortChange?: number | null;
   shortMarginRatio?: number | null;
+  marginMaintRatio?: number | null;
   bbPercentB?: number | null;
   rsi9?: number | null;
   rsi14?: number | null;
@@ -28,6 +37,10 @@ export interface ExtraValues {
   instiHoldingPct?: number | null;
   majorHolding?: number | null;
   retailHolding?: number | null;
+  futuresForeignOi?: number | null;
+  futuresTotalOi?: number | null;
+  twVix?: number | null;
+  dayTradePct?: number | null;
 }
 
 const lookup = new Map<number, ExtraValues>();
@@ -76,6 +89,50 @@ let registered = false;
 export function registerCustomIndicators() {
   if (registered) return;
   registered = true;
+
+  // 價格均線 5/10/20MA（疊在主圖；用 store 的後端值，不在前端計算）
+  registerIndicator<{ ma5: number | null; ma10: number | null; ma20: number | null }>({
+    name: 'MA_API',
+    shortName: 'MA',
+    series: IndicatorSeries.Price,
+    precision: 2,
+    figures: [
+      { key: 'ma5', title: 'MA5: ', type: 'line', styles: () => ({ color: themeColor('series-amber') }) },
+      { key: 'ma10', title: 'MA10: ', type: 'line', styles: () => ({ color: themeColor('series-violet') }) },
+      { key: 'ma20', title: 'MA20: ', type: 'line', styles: () => ({ color: themeColor('series-blue') }) }
+    ],
+    calc: (dataList) =>
+      dataList.map((d) => ({ ma5: get(d, 'ma5'), ma10: get(d, 'ma10'), ma20: get(d, 'ma20') }))
+  });
+
+  // 大盤專屬：長天期均線 60/120/240MA（疊在主圖；後端用完整歷史算好的值）
+  registerIndicator<{ ma60: number | null; ma120: number | null; ma240: number | null }>({
+    name: 'MA_LONG_API',
+    shortName: 'MA',
+    series: IndicatorSeries.Price,
+    precision: 2,
+    figures: [
+      { key: 'ma60', title: 'MA60: ', type: 'line', styles: () => ({ color: themeColor('series-pink') }) },
+      { key: 'ma120', title: 'MA120: ', type: 'line', styles: () => ({ color: themeColor('series-green') }) },
+      { key: 'ma240', title: 'MA240: ', type: 'line', styles: () => ({ color: themeColor('series-purple') }) }
+    ],
+    calc: (dataList) =>
+      dataList.map((d) => ({ ma60: get(d, 'ma60'), ma120: get(d, 'ma120'), ma240: get(d, 'ma240') }))
+  });
+
+  // KD(9,3,3)（用 store 的後端值）
+  registerIndicator<{ k: number | null; d: number | null }>({
+    name: 'KD_API',
+    shortName: 'KD',
+    precision: 2,
+    minValue: 0,
+    maxValue: 100,
+    figures: [
+      { key: 'k', title: 'K: ', type: 'line', styles: () => ({ color: themeColor('series-amber') }) },
+      { key: 'd', title: 'D: ', type: 'line', styles: () => ({ color: themeColor('series-violet') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ k: get(d, 'kdK'), d: get(d, 'kdD') }))
+  });
 
   // 成交量 (僅往上長，紅綠靠顏色區分)
   registerIndicator<{ value: number | null }>({
@@ -232,6 +289,17 @@ export function registerCustomIndicators() {
     calc: (dataList) => dataList.map((d) => ({ value: get(d, 'shortMarginRatio') }))
   });
 
+  // 融資維持率 (%)：個股整體數值，可能低於 100，Y 軸依資料自動調整
+  registerIndicator<{ value: number | null }>({
+    name: 'MMR',
+    shortName: '融資維持率 %',
+    precision: 2,
+    figures: [
+      { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-amber') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ value: get(d, 'marginMaintRatio') }))
+  });
+
   // 布林 %B (replaces band view with the existing %B sub-pane behavior)
   registerIndicator<{ value: number | null }>({
     name: 'BB_PCT',
@@ -352,6 +420,48 @@ export function registerCustomIndicators() {
         { title: { text: '散戶', color: themeColor('series-amber') }, value: { text: '', color: themeColor('series-amber') } }
       ]
     })
+  });
+
+  // 大盤專屬：台指期未平倉淨口數（外資柱 + 三大法人合計線；負 = 淨空單）
+  registerIndicator<{ foreign: number | null; total: number | null }>({
+    name: 'FUT_OI',
+    shortName: '期貨未平倉',
+    precision: 0,
+    shouldFormatBigNumber: true,
+    figures: [
+      {
+        key: 'foreign',
+        title: '外資: ',
+        type: 'bar',
+        baseValue: 0,
+        styles: ({ current }) => ({ color: histColor(current.indicatorData?.foreign) })
+      },
+      { key: 'total', title: '三大法人: ', type: 'line', styles: () => ({ color: themeColor('series-blue') }) }
+    ],
+    calc: (dataList) =>
+      dataList.map((d) => ({ foreign: get(d, 'futuresForeignOi'), total: get(d, 'futuresTotalOi') }))
+  });
+
+  // 大盤專屬：台指 VIX 收盤
+  registerIndicator<{ value: number | null }>({
+    name: 'TW_VIX',
+    shortName: '台指 VIX',
+    precision: 2,
+    figures: [
+      { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-pink') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ value: get(d, 'twVix') }))
+  });
+
+  // 大盤專屬：當沖賣出金額佔比 (%)
+  registerIndicator<{ value: number | null }>({
+    name: 'DAY_TRADE',
+    shortName: '當沖比例 %',
+    precision: 2,
+    figures: [
+      { key: 'value', type: 'line', styles: () => ({ color: themeColor('series-violet') }) }
+    ],
+    calc: (dataList) => dataList.map((d) => ({ value: get(d, 'dayTradePct') }))
   });
 
   // MACD（用 store 已算好的值）
