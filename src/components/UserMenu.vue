@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/authStore';
 import { useTelegramStore } from '../stores/telegramStore';
+import { CUSTOM_SIGNAL_FEATURE } from '../stores/customSignalStore';
 import { isOgMember } from '../lib/badges';
 import FoundingBadge from './FoundingBadge.vue';
 
@@ -102,8 +103,8 @@ onUnmounted(() => {
           我的最愛
         </button>
 
-        <!-- Telegram 通知綁定（自訂訊號成立時由 bot 私訊；該環境未啟用時隱藏） -->
-        <div v-if="!telegram.disabled" class="px-4 py-2.5 border-t border-line-subtle">
+        <!-- Telegram 通知綁定（自訂訊號成立時由 bot 私訊；自訂訊號功能關閉或該環境未啟用時隱藏） -->
+        <div v-if="CUSTOM_SIGNAL_FEATURE && !telegram.disabled" class="px-4 py-2.5 border-t border-line-subtle">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0 flex items-center gap-2">
               <svg class="w-4 h-4 shrink-0 text-series-cyan" fill="currentColor" viewBox="0 0 24 24">
